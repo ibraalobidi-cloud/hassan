@@ -1,9 +1,29 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createInitialDatabase, type NafsDatabase } from './seedData.ts';
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+function resolveWritableDataDir(): string {
+  const candidates = [
+    path.resolve(process.cwd(), 'data'),
+    path.join(os.tmpdir(), 'nafs-science-data'),
+  ];
+  for (const dir of candidates) {
+    try {
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+      fs.accessSync(dir, fs.constants.W_OK);
+      return dir;
+    } catch {
+      // try next candidate
+    }
+  }
+  return os.tmpdir();
+}
+
+const DATA_DIR = resolveWritableDataDir();
 const DB_FILE = path.join(DATA_DIR, 'nafs-store.json');
 
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
@@ -13,9 +33,6 @@ let writeQueue: Promise<void> = Promise.resolve();
 
 function ensureDbLoaded(): NafsDatabase {
   if (dbCache) return dbCache;
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
   if (fs.existsSync(DB_FILE)) {
     try {
       const raw = fs.readFileSync(DB_FILE, 'utf8');
@@ -26,7 +43,11 @@ function ensureDbLoaded(): NafsDatabase {
     }
   }
   dbCache = createInitialDatabase();
-  persistSync(dbCache);
+  try {
+    persistSync(dbCache);
+  } catch {
+    // Keep operating with in-memory cache if disk write is restricted
+  }
   return dbCache;
 }
 

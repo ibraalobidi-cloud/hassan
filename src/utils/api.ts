@@ -1,10 +1,17 @@
 import type { DifficultyLevel, QuestionCategory } from '../types';
+import { handleLocalApi } from './localEngine';
+
+let useLocalFallback = false;
 
 export async function apiFetch<T>(
   url: string,
   options: RequestInit = {},
   token?: string | null,
 ): Promise<T> {
+  if (useLocalFallback) {
+    return (await handleLocalApi(url, options, token)) as T;
+  }
+
   const headers = new Headers(options.headers);
   if (!headers.has('Content-Type') && options.body) {
     headers.set('Content-Type', 'application/json');
@@ -13,17 +20,43 @@ export async function apiFetch<T>(
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const res = await fetch(url, { ...options, headers });
+  let res: Response;
+  try {
+    res = await fetch(url, { ...options, headers });
+  } catch {
+    // Network error reaching API on static host -> activate local persistent engine
+    useLocalFallback = true;
+    return (await handleLocalApi(url, options, token)) as T;
+  }
+
+  const contentType = res.headers.get('content-type') || '';
   const text = await res.text();
+
+  // If the host returned HTML or non-JSON (e.g. static hosting SPA rewrite or 404/405 page)
+  // rather than a real Express JSON response, switch seamlessly to local persistent mode.
+  const looksLikeHtmlOrMissingEndpoint =
+    !contentType.includes('application/json') &&
+    (res.status === 404 || res.status === 405 || text.trim().startsWith('<'));
+
+  if (looksLikeHtmlOrMissingEndpoint) {
+    useLocalFallback = true;
+    return (await handleLocalApi(url, options, token)) as T;
+  }
+
   let data: Record<string, unknown> = {};
   try {
     data = text ? (JSON.parse(text) as Record<string, unknown>) : {};
   } catch {
+    if (res.status >= 400) {
+      useLocalFallback = true;
+      return (await handleLocalApi(url, options, token)) as T;
+    }
     data = {};
   }
 
   if (!res.ok) {
-    const msg = typeof data.error === 'string' ? data.error : 'تعذر تنفيذ الطلب، يرجى المحاولة مرة أخرى.';
+    const msg =
+      typeof data.error === 'string' ? data.error : 'تعذر تنفيذ الطلب، يرجى المحاولة مرة أخرى.';
     throw new Error(msg);
   }
   return data as T;
