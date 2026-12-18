@@ -1,0 +1,6 @@
+{
+  "name": "منصة نافس للتميز – العلوم",
+  "description": "منصة تعليمية تفاعلية لتدريب طالبات المرحلة المتوسطة في مدارس المملكة العربية السعودية على اختبارات نافس الوطنية في مادة العلوم وقياس أثر التدريب.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
